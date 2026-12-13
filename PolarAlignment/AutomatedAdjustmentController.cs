@@ -33,6 +33,10 @@ namespace NINA.Plugins.PolarAlignment {
         /// </summary>
         private const double NormalEquationDamping = 1e-6;
         /// <summary>
+        /// Minimum squared axis gain (deg^2 / unit^2) required to build a single-axis fallback move.
+        /// </summary>
+        private const double MinimumAxisLeverage = 1e-12;
+        /// <summary>
         /// Relative roundoff guard for the damped two-axis solve. Unlike an absolute
         /// determinant cutoff, this does not reject small actuator gains.
         /// </summary>
@@ -42,6 +46,11 @@ namespace NINA.Plugins.PolarAlignment {
         /// model is treated as stale and discarded.
         /// </summary>
         private const double ModelResetWorseningFactor = 1.05;
+        /// <summary>
+        /// Minimum absolute worsening (0.5 arcminute) required alongside the relative factor
+        /// before discarding the learned model, so small seeing jitter near zero does not trigger a re-probe.
+        /// </summary>
+        private const double ModelResetMinimumWorseningDegrees = 0.5 / 60.0;
         /// <summary>
         /// Maximum number of recent identification samples retained in the local model.
         /// </summary>
@@ -89,7 +98,10 @@ namespace NINA.Plugins.PolarAlignment {
                                              deltaAzimuth,
                                              deltaAltitude));
 
-                if (!pendingPlan.Plan.IsProbe && latestObservation.TotalErrorDegrees > pendingPlan.BeforeMoveObservation.TotalErrorDegrees * ModelResetWorseningFactor) {
+                var totalWorseningDegrees = latestObservation.TotalErrorDegrees - pendingPlan.BeforeMoveObservation.TotalErrorDegrees;
+                if (!pendingPlan.Plan.IsProbe
+                    && latestObservation.TotalErrorDegrees > pendingPlan.BeforeMoveObservation.TotalErrorDegrees * ModelResetWorseningFactor
+                    && totalWorseningDegrees > ModelResetMinimumWorseningDegrees) {
                     samples.Clear();
                 }
 
@@ -268,7 +280,7 @@ namespace NINA.Plugins.PolarAlignment {
                                                     bool xAxis,
                                                     out AutomatedAdjustmentPlan plan) {
             var leverage = azimuthDeltaPerUnit * azimuthDeltaPerUnit + altitudeDeltaPerUnit * altitudeDeltaPerUnit;
-            if (leverage <= NormalEquationDamping) {
+            if (leverage <= MinimumAxisLeverage) {
                 plan = null;
                 return false;
             }
@@ -297,14 +309,22 @@ namespace NINA.Plugins.PolarAlignment {
                                                         AutomatedAdjustmentObservation observation,
                                                         out double xMagnitude,
                                                         out double yMagnitude) {
-            var m00 = responseModel.AzimuthDeltaPerXUnit * responseModel.AzimuthDeltaPerXUnit
-                      + responseModel.AltitudeDeltaPerXUnit * responseModel.AltitudeDeltaPerXUnit
-                      + NormalEquationDamping;
+            var rawM00 = responseModel.AzimuthDeltaPerXUnit * responseModel.AzimuthDeltaPerXUnit
+                         + responseModel.AltitudeDeltaPerXUnit * responseModel.AltitudeDeltaPerXUnit;
+            var rawM11 = responseModel.AzimuthDeltaPerYUnit * responseModel.AzimuthDeltaPerYUnit
+                         + responseModel.AltitudeDeltaPerYUnit * responseModel.AltitudeDeltaPerYUnit;
+            var maxLeverage = Math.Max(rawM00, rawM11);
+            if (maxLeverage <= MinimumAxisLeverage) {
+                xMagnitude = 0;
+                yMagnitude = 0;
+                return false;
+            }
+
+            var damping = maxLeverage * NormalEquationDamping;
+            var m00 = rawM00 + damping;
             var m01 = responseModel.AzimuthDeltaPerXUnit * responseModel.AzimuthDeltaPerYUnit
                       + responseModel.AltitudeDeltaPerXUnit * responseModel.AltitudeDeltaPerYUnit;
-            var m11 = responseModel.AzimuthDeltaPerYUnit * responseModel.AzimuthDeltaPerYUnit
-                      + responseModel.AltitudeDeltaPerYUnit * responseModel.AltitudeDeltaPerYUnit
-                      + NormalEquationDamping;
+            var m11 = rawM11 + damping;
 
             var rhs0 = -(responseModel.AzimuthDeltaPerXUnit * observation.AzimuthErrorDegrees
                          + responseModel.AltitudeDeltaPerXUnit * observation.AltitudeErrorDegrees);

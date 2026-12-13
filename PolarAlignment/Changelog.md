@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- UPAS automated adjustments: Prevented small measurement jitter near alignment from resetting the learned response model into a large re-probe, and scaled solver damping so fine-geared axes respond reliably.
 - Legacy error calculation and correction overlay now apply atmospheric refraction parameters consistently when projecting target destinations, reducing low-altitude bias.
 - Continuous error estimator: Reject unconverged estimates with large residuals (> 10") as unstable and pause automated adjustments when the field is near zenith (>= 85° altitude).
 - Continuous error estimator: Modeled sidereal tracking around the misaligned mount axis so elapsed time during adjustments no longer introduces drift into the reported polar error.

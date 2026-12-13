@@ -281,6 +281,59 @@ namespace NINA.Plugins.PolarAlignment.Test {
             Assert.Fail("The controller did not retry the unresponsive axis.");
         }
 
+        [Test]
+        public void AutomatedAdjustmentController_DoesNotResetModelAndProbeOnSmallNoiseNearAlignment() {
+            var controller = new AutomatedAdjustmentController();
+            controller.UpdateObservation(0.15, 0.1);
+            controller.NoteSuccessfulExecution(controller.CreatePlan());
+            controller.UpdateObservation(0.1, 0.1);
+            controller.NoteSuccessfulExecution(controller.CreatePlan());
+            controller.UpdateObservation(0.1, 0.123);
+
+            // Near alignment (0.6' total error), issue a small corrective move and inject 4" of seeing jitter
+            // so total error ticks from 0.60' to 0.66' (> 1.05x relative, but only 3.6" absolute).
+            controller.UpdateObservation(0.6 / 60.0, 0.0);
+            var move = controller.CreatePlan();
+            move.IsProbe.Should().BeFalse();
+            controller.NoteSuccessfulExecution(move);
+            controller.UpdateObservation(0.66 / 60.0, 0.0);
+
+            controller.HasResponseModel.Should().BeTrue("small seeing jitter near zero must not wipe the learned response model");
+            var nextPlan = controller.CreatePlan();
+            nextPlan.IsProbe.Should().BeFalse("small noise near zero must not trigger a 10-unit probe");
+        }
+
+        [Test]
+        public void AutomatedAdjustmentController_HandlesFineGearRatioWithoutOverDamping() {
+            // Fine-geared axis: 2 arcseconds per unit on X (~0.000556 deg/unit) and 5 arcseconds per unit on Y.
+            var controller = new AutomatedAdjustmentController();
+            var xGain = -2.0 / 3600.0;
+            var yGain = -5.0 / 3600.0;
+            var plant = new[,] {
+                { xGain, 0.0 },
+                { 0.0, yGain }
+            };
+
+            // Start 15 arcseconds off on X and 20 arcseconds off on Y: un-damped full step is 7.5 X units and 4 Y units.
+            controller.UpdateObservation(15.0 / 3600.0, 20.0 / 3600.0);
+            var xProbe = controller.CreatePlan();
+            controller.NoteSuccessfulExecution(xProbe);
+            var az1 = 15.0 / 3600.0 + xGain * xProbe.XMagnitude;
+            controller.UpdateObservation(az1, 20.0 / 3600.0);
+
+            var yProbe = controller.CreatePlan();
+            controller.NoteSuccessfulExecution(yProbe);
+            var alt2 = 20.0 / 3600.0 + yGain * yProbe.YMagnitude;
+            controller.UpdateObservation(az1, alt2);
+
+            // Next move should be a responsive damped 2-axis step (50% of ~(-az1/xGain) = ~2.5 X units),
+            // not crushed toward zero by an unscaled 1e-6 damping constant.
+            var corrective = controller.CreatePlan();
+            corrective.IsProbe.Should().BeFalse();
+            Math.Abs(corrective.XMagnitude).Should().BeGreaterThan(1.0);
+            Math.Abs(corrective.YMagnitude).Should().BeGreaterThan(1.0);
+        }
+
         private static ClosedLoopResult RunClosedLoop(AutomatedAdjustmentController controller,
                                                       double[,] plant,
                                                       double initialAzimuthErrorDegrees,
