@@ -302,6 +302,11 @@ namespace NINA.Plugins.PolarAlignment {
                 return;
             }
 
+            if (useContinuousErrorEstimator && PolarErrorDetermination.CurrentCorrectionFieldNearZenith) {
+                progress?.Report(new ApplicationStatus() { Status = "Skipping automated adjustment because the current correction field is too close to zenith." });
+                return;
+            }
+
             var plan = automatedAdjustmentController.CreatePlan();
             if (!plan.HasMovement) {
                 progress?.Report(new ApplicationStatus() { Status = plan.Reason });
@@ -792,6 +797,7 @@ namespace NINA.Plugins.PolarAlignment {
 
     public class PolarErrorDetermination : BaseINPC {
         private const double EastWestWarningThresholdDegrees = 5.0;
+        private const double ZenithWarningAltitudeThresholdDegrees = 85.0;
 
         public PolarErrorDetermination(PlateSolveResult referenceFrame, Position position1, Position position2, Position position3, Angle latitude, Angle longitude, double elevation, RefractionParameters refractionParameters, bool correctForRefraction, double declinationSpreadArcsec = 0) {
             Latitude = latitude;
@@ -898,6 +904,7 @@ namespace NINA.Plugins.PolarAlignment {
             private set {
                 currentCorrectionFieldAltitudeDegrees = value;
                 RaisePropertyChanged();
+                RaisePropertyChanged(nameof(CurrentCorrectionFieldNearZenith));
             }
         }
 
@@ -911,6 +918,10 @@ namespace NINA.Plugins.PolarAlignment {
 
         public bool CurrentCorrectionFieldNearEastWest {
             get => CurrentReferenceFrame?.Coordinates != null && CurrentCorrectionFieldDistanceToEastWestDegrees <= EastWestWarningThresholdDegrees;
+        }
+
+        public bool CurrentCorrectionFieldNearZenith {
+            get => CurrentReferenceFrame?.Coordinates != null && CurrentCorrectionFieldAltitudeDegrees >= ZenithWarningAltitudeThresholdDegrees;
         }
 
         public string CurrentMountAxisAltitudeErrorDirection {

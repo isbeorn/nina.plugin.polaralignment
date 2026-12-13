@@ -42,6 +42,9 @@ namespace NINA.Plugins.PolarAlignment {
         // If the normal matrix becomes too ill-conditioned, the estimate is considered unstable.
         private const double MaximumConditionNumber = 1e6;
 
+        // Reject unconverged solves whose final angular residual exceeds 10 arcseconds.
+        private const double MaximumResidualArcSeconds = 10.0;
+
         // Stop when the update is already much smaller than any practically meaningful correction.
         // 1/360000 degree ~= 0.01 arcseconds.
         private const double ConvergenceThresholdDegrees = 1.0 / 360000.0;
@@ -202,7 +205,10 @@ namespace NINA.Plugins.PolarAlignment {
                 return new EstimationResult(false, state[0], state[1], conditionNumber, residualArcSeconds);
             }
 
-            return new EstimationResult(conditionNumber <= MaximumConditionNumber,
+            var success = conditionNumber <= MaximumConditionNumber
+                && double.IsFinite(residualArcSeconds)
+                && residualArcSeconds <= MaximumResidualArcSeconds;
+            return new EstimationResult(success,
                                         state[0],
                                         state[1],
                                         conditionNumber,

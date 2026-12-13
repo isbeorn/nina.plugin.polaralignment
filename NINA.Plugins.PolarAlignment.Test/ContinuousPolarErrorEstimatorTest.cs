@@ -610,6 +610,53 @@ namespace NINA.Plugins.PolarAlignment.Test {
         }
 
         [Test]
+        public void ContinuousPolarErrorEstimator_RejectsUnconvergedLargeResidualSolve() {
+            var latitude = Angle.ByDegree(48.0);
+            var longitude = Angle.ByDegree(7.0);
+            var elevation = 250d;
+            var startTime = new DateTime(2024, 10, 1, 21, 0, 0, DateTimeKind.Utc);
+            var currentTime = startTime.AddSeconds(10);
+            var refraction = CreateRefractionParameters();
+
+            // Reference field near due East (Az=90°, Alt=5°): rotating around the meridian West axis (0,1,0)
+            // traces a tiny circle of radius ~5° and cannot reach Alt=20° at any bolt angle, leaving a huge residual.
+            var determination = CreateDetermination(latitude, longitude, elevation, startTime, 90.0, 5.0, 0.0, 0.0, verifyRecoveredInitialError: false);
+            var unreachableObserved = new TopocentricCoordinates(Angle.ByDegree(90.0), Angle.ByDegree(20.0), latitude, longitude, elevation, new FixedTime(currentTime))
+                .Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength);
+
+            var result = ContinuousPolarErrorEstimator.Estimate(determination,
+                                                                new PlateSolveResult { Coordinates = unreachableObserved },
+                                                                refraction,
+                                                                0.0,
+                                                                0.0);
+
+            result.ResidualArcSeconds.Should().BeGreaterThan(1000.0);
+            result.Success.Should().BeFalse();
+        }
+
+        [Test]
+        public void PolarErrorDetermination_CurrentCorrectionFieldNearZenith_FlagsHighAltitudeFields() {
+            var latitude = Angle.ByDegree(48.0);
+            var longitude = Angle.ByDegree(7.0);
+            var elevation = 250d;
+            var startTime = new DateTime(2024, 10, 1, 21, 0, 0, DateTimeKind.Utc);
+            var refraction = CreateRefractionParameters();
+            var determination = CreateDetermination(latitude, longitude, elevation, startTime, 35.0, 55.0, 0.5, -0.3);
+
+            var zenithField = new TopocentricCoordinates(Angle.ByDegree(35.0), Angle.ByDegree(86.0), latitude, longitude, elevation, new FixedTime(startTime))
+                .Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength);
+            determination.CurrentReferenceFrame = new PlateSolveResult { Coordinates = zenithField };
+            determination.UpdateCurrentCorrectionFieldWarnings(refraction);
+            determination.CurrentCorrectionFieldNearZenith.Should().BeTrue();
+
+            var safeField = new TopocentricCoordinates(Angle.ByDegree(35.0), Angle.ByDegree(80.0), latitude, longitude, elevation, new FixedTime(startTime))
+                .Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength);
+            determination.CurrentReferenceFrame = new PlateSolveResult { Coordinates = safeField };
+            determination.UpdateCurrentCorrectionFieldWarnings(refraction);
+            determination.CurrentCorrectionFieldNearZenith.Should().BeFalse();
+        }
+
+        [Test]
         public void Vector3_ToTopocentric_HandlesExactAxisDirections() {
             // Low-level geometry regression: exact axis-aligned vectors used to produce incorrect
             // azimuth/altitude values in edge cases. The continuous estimator relies on this inverse
