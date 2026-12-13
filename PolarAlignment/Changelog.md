@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rejected duplicate or collinear three-point measurements with a clear error instead of reporting a bogus zero-vector polar axis solution.
 - Fixed a crash (`OverflowException`) during automated RA slews when a mount reports an empty rate list or a minimum supported rate higher than the configured Move Rate, and respected telescope settle time and cancellation in unconnected manual mode.
 - Fixed missing binning fallback when cloning sequence items and fixed an image-scale calculation bug when binning was unset.
 - Enabled sidereal tracking before the first exposure when "Start from current position" is active in automatic mode, preventing an untracked first measurement.

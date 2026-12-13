@@ -299,6 +299,59 @@ namespace NINA.Plugins.PolarAlignment.Test {
             error.CurrentCorrectionFieldDistanceToEastWestDegrees.Should().BeApproximately(6.0, 0.05);
         }
 
+        [Test]
+        public void PolarErrorDetermination_DuplicateMeasurementPoints_ThrowsInvalidOperationException() {
+            var latitude = Angle.ByDegree(49);
+            var longitude = Angle.ByDegree(7);
+            var elevation = 250d;
+            var time = new CustomTime(new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var refraction = new RefractionParameters(0, 0.0001, 0, 0);
+
+            var solve1 = new Coordinates(Angle.ByDegree(20), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);
+            var solve3 = new Coordinates(Angle.ByDegree(60), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);
+            var pos1 = new Position(solve1, 0, latitude, longitude, elevation, refraction);
+            var pos3 = new Position(solve3, 0, latitude, longitude, elevation, refraction);
+
+            Action act = () => new PolarErrorDetermination(new PlateSolving.PlateSolveResult { Coordinates = solve3 },
+                                                           pos1,
+                                                           pos1,
+                                                           pos3,
+                                                           latitude,
+                                                           longitude,
+                                                           elevation,
+                                                           refraction,
+                                                           true);
+
+            act.Should().Throw<InvalidOperationException>();
+        }
+
+        [Test]
+        public void PolarErrorDetermination_ReversedCollinearPoints_ThrowsInvalidOperationException() {
+            var latitude = Angle.ByDegree(49);
+            var longitude = Angle.ByDegree(7);
+            var elevation = 250d;
+            var time = new CustomTime(new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var refraction = new RefractionParameters(0, 0.0001, 0, 0);
+
+            var solve1 = new Coordinates(Angle.ByDegree(20), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);
+            var solve2 = new Coordinates(Angle.ByDegree(60), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);
+            var pos1 = new Position(solve1, 0, latitude, longitude, elevation, refraction);
+            var pos2 = new Position(solve2, 0, latitude, longitude, elevation, refraction);
+
+            // Mount moves from pos1 -> pos2 and reverses straight back to pos1.
+            Action act = () => new PolarErrorDetermination(new PlateSolving.PlateSolveResult { Coordinates = solve1 },
+                                                           pos1,
+                                                           pos2,
+                                                           pos1,
+                                                           latitude,
+                                                           longitude,
+                                                           elevation,
+                                                           refraction,
+                                                           true);
+
+            act.Should().Throw<InvalidOperationException>();
+        }
+
         private static PolarErrorDetermination CreateAlignedDetermination(Angle latitude, Angle longitude, double elevation, CustomTime time, RefractionParameters refraction) {
             var solve1 = new Coordinates(Angle.ByDegree(20), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);
             var solve2 = new Coordinates(Angle.ByDegree(60), Angle.ByDegree(40), Epoch.JNOW, time).Transform(Epoch.J2000);

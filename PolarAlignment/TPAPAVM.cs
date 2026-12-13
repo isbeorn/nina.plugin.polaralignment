@@ -819,6 +819,8 @@ namespace NINA.Plugins.PolarAlignment {
     public class PolarErrorDetermination : BaseINPC {
         private const double EastWestWarningThresholdDegrees = 5.0;
         private const double ZenithWarningAltitudeThresholdDegrees = 85.0;
+        private const double MinimumMeasurementChordLength = 1e-6;
+        private const double MinimumMeasurementCollinearitySin = 1e-6;
 
         public PolarErrorDetermination(PlateSolveResult referenceFrame, Position position1, Position position2, Position position3, Angle latitude, Angle longitude, double elevation, RefractionParameters refractionParameters, bool correctForRefraction, double declinationSpreadArcsec = 0) {
             Latitude = latitude;
@@ -831,6 +833,20 @@ namespace NINA.Plugins.PolarAlignment {
             ThirdPosition = position3;
 
             DeclinationSpreadArcsec = declinationSpreadArcsec;
+
+            var v12 = SecondPosition.Vector - FirstPosition.Vector;
+            var v23 = ThirdPosition.Vector - SecondPosition.Vector;
+            var v13 = ThirdPosition.Vector - FirstPosition.Vector;
+            var v12Length = v12.Length;
+            var v23Length = v23.Length;
+            var v13Length = v13.Length;
+            var crossLength = Vector3.CrossProduct(v12, v23).Length;
+            if (v12Length < MinimumMeasurementChordLength
+                || v23Length < MinimumMeasurementChordLength
+                || v13Length < MinimumMeasurementChordLength
+                || crossLength / (v12Length * v23Length) < MinimumMeasurementCollinearitySin) {
+                throw new InvalidOperationException("The three measurement points are collinear or too close together to determine the mount polar axis.");
+            }
 
             var planeVector = Vector3.DeterminePlaneVector(FirstPosition.Vector, SecondPosition.Vector, ThirdPosition.Vector);
 
