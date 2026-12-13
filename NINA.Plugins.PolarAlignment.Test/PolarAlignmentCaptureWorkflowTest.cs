@@ -5,14 +5,18 @@ using NINA.Core.Model.Equipment;
 using NINA.Core.Utility.WindowService;
 using NINA.Equipment.Equipment.MyDome;
 using NINA.Equipment.Equipment.MyTelescope;
+using NINA.Equipment.Equipment.MyWeatherData;
 using NINA.Equipment.Interfaces;
 using NINA.Equipment.Interfaces.Mediator;
 using NINA.Image.Interfaces;
+using NINA.PlateSolving;
 using NINA.PlateSolving.Interfaces;
 using NINA.Plugin.Interfaces;
 using NINA.Profile.Interfaces;
 using NUnit.Framework;
 using System.Reflection;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace NINA.Plugins.PolarAlignment.Test {
     [TestFixture]
@@ -61,7 +65,94 @@ namespace NINA.Plugins.PolarAlignment.Test {
             trackingEnabledBeforeFirstCapture.Should().BeTrue("tracking must be enabled before point 1 capture when starting from current position");
         }
 
-        private static Instructions.PolarAlignment CreatePolarAlignment(ITelescopeMediator telescopeMediator, IImagingMediator imagingMediator) {
+        [Test]
+        public void Clone_WhenBinningIsNull_PopulatesCloneBinningFromProfile() {
+            var polarAlignment = CreatePolarAlignment(Stub.For<ITelescopeMediator>(), Stub.For<IImagingMediator>(), profileBinning: 2);
+            polarAlignment.Binning = null;
+
+            var clone = (Instructions.PolarAlignment)polarAlignment.Clone();
+
+            clone.Binning.Should().NotBeNull();
+            clone.Binning.X.Should().Be(2);
+            clone.Binning.Y.Should().Be(2);
+        }
+
+        [Test]
+        public async Task Execute_WhenBinningIsNull_ComputesArcsecPerPixelUsingCameraPixelSize() {
+            using var cts = new CancellationTokenSource();
+            var startTime = new DateTime(2024, 10, 1, 21, 0, 0, DateTimeKind.Utc);
+            var latitude = Angle.ByDegree(48.0);
+            var longitude = Angle.ByDegree(7.0);
+            var elevation = 250d;
+            var refraction = RefractionParameters.GetRefractionParameters();
+            var axis = Vector3.CoordinatesToUnitVector(new TopocentricCoordinates(Angle.ByDegree(1.0), Angle.ByDegree(49.0), latitude, longitude, elevation, new FixedTime(startTime)));
+            var v1 = Vector3.CoordinatesToUnitVector(new TopocentricCoordinates(Angle.ByDegree(35.0), Angle.ByDegree(55.0), latitude, longitude, elevation, new FixedTime(startTime)));
+            var v2 = Vector3.RotateByRodrigues(v1, axis, Angle.ByDegree(-20));
+            var v3 = Vector3.RotateByRodrigues(v2, axis, Angle.ByDegree(-20));
+            var solves = new[] {
+                v1.ToTopocentric(latitude, longitude, elevation, new FixedTime(startTime)).Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength),
+                v2.ToTopocentric(latitude, longitude, elevation, new FixedTime(startTime)).Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength),
+                v3.ToTopocentric(latitude, longitude, elevation, new FixedTime(startTime)).Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength),
+            };
+            var solveIndex = 0;
+            var bitmap = BitmapSource.Create(100, 100, 96, 96, PixelFormats.Gray8, null, new byte[10000], 100);
+            bitmap.Freeze();
+            var renderedImage = Stub.For<IRenderedImage>(handlers => {
+                handlers[nameof(IRenderedImage.Image)] = _ => bitmap;
+            });
+
+            var imagingMediator = Stub.For<IImagingMediator>(handlers => {
+                handlers[nameof(IImagingMediator.CaptureAndPrepareImage)] = _ => {
+                    if (solveIndex >= 3) {
+                        cts.Cancel();
+                        return Task.FromCanceled<IRenderedImage>(cts.Token);
+                    }
+                    return Task.FromResult(renderedImage);
+                };
+            });
+            var imageSolver = Stub.For<IImageSolver>(handlers => {
+                handlers[nameof(IImageSolver.Solve)] = _ => {
+                    var idx = Math.Min(solveIndex++, solves.Length - 1);
+                    return Task.FromResult(new PlateSolveResult { Success = true, Coordinates = solves[idx] });
+                };
+            });
+            var plateSolverFactory = Stub.For<IPlateSolverFactory>(handlers => {
+                handlers[nameof(IPlateSolverFactory.GetImageSolver)] = _ => imageSolver;
+            });
+
+            var mountRa = 100.0;
+            var connectedTelescope = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo {
+                    Connected = true,
+                    CanMovePrimaryAxis = true,
+                    PrimaryAxisRates = new List<(double, double)> { (0.0, 5.0) },
+                    Declination = 45.0
+                };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(mountRa), Angle.ByDegree(45.0), Epoch.J2000);
+                handlers[nameof(ITelescopeMediator.MoveAxis)] = args => {
+                    if (args.Length > 1 && args[1] is double rate && Math.Abs(rate) > 0) {
+                        mountRa += 15.0;
+                    }
+                    return null;
+                };
+            });
+            var polarAlignment = CreatePolarAlignment(connectedTelescope, imagingMediator, plateSolverFactory: plateSolverFactory);
+            polarAlignment.ManualMode = false;
+            polarAlignment.StartFromCurrentPosition = true;
+            polarAlignment.TargetDistance = 10;
+            polarAlignment.Binning = null;
+
+            var act = async () => await polarAlignment.Execute(new Progress<ApplicationStatus>(), cts.Token);
+            await act.Should().ThrowAsync<OperationCanceledException>();
+
+            var expectedArcsecPerPix = AstroUtil.ArcsecPerPixel(3.76, 500.0);
+            polarAlignment.TPAPAVM.ArcsecPerPix.Should().BeApproximately(expectedArcsecPerPix, 1e-6);
+        }
+
+        private static Instructions.PolarAlignment CreatePolarAlignment(ITelescopeMediator telescopeMediator,
+                                                                        IImagingMediator imagingMediator,
+                                                                        IPlateSolverFactory? plateSolverFactory = null,
+                                                                        short profileBinning = 1) {
             var astrometrySettings = Stub.For<IAstrometrySettings>(handlers => {
                 handlers[nameof(IAstrometrySettings.Latitude)] = _ => 48d;
                 handlers[nameof(IAstrometrySettings.Longitude)] = _ => 7d;
@@ -75,7 +166,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 handlers[nameof(ITelescopeSettings.SettleTime)] = _ => 0;
             });
             var plateSolveSettings = Stub.For<IPlateSolveSettings>(handlers => {
-                handlers[nameof(IPlateSolveSettings.Binning)] = _ => (short)1;
+                handlers[nameof(IPlateSolveSettings.Binning)] = _ => profileBinning;
                 handlers[nameof(IPlateSolveSettings.ExposureTime)] = _ => 1d;
                 handlers[nameof(IPlateSolveSettings.DownSampleFactor)] = _ => 1;
                 handlers[nameof(IPlateSolveSettings.MaxObjects)] = _ => 500;
@@ -93,14 +184,17 @@ namespace NINA.Plugins.PolarAlignment.Test {
             var domeMediator = Stub.For<IDomeMediator>(handlers => {
                 handlers[nameof(IDomeMediator.GetInfo)] = _ => new DomeInfo { Connected = false };
             });
+            var weatherMediator = Stub.For<IWeatherDataMediator>(handlers => {
+                handlers[nameof(IWeatherDataMediator.GetInfo)] = _ => new WeatherDataInfo { Connected = false };
+            });
             return new Instructions.PolarAlignment(profileService,
                                                    Stub.For<ICameraMediator>(),
                                                    imagingMediator,
                                                    Stub.For<IFilterWheelMediator>(),
                                                    telescopeMediator,
-                                                   Stub.For<IPlateSolverFactory>(),
+                                                   plateSolverFactory ?? Stub.For<IPlateSolverFactory>(),
                                                    domeMediator,
-                                                   Stub.For<IWeatherDataMediator>(),
+                                                   weatherMediator,
                                                    Stub.For<IWindowService>(),
                                                    Stub.For<IMessageBroker>(),
                                                    Stub.For<IGuiderMediator>()) {
@@ -148,6 +242,17 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 }
                 return null;
             }
+        }
+
+        private sealed class FixedTime : NINA.Core.Utility.ICustomDateTime {
+            private readonly DateTime time;
+
+            public FixedTime(DateTime time) {
+                this.time = time;
+            }
+
+            public DateTime Now => time;
+            public DateTime UtcNow => time;
         }
     }
 }

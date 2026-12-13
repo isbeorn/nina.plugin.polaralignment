@@ -198,7 +198,7 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
             };
 
             if (clone.Binning == null) {
-                Binning = new BinningMode(profileService.ActiveProfile.PlateSolveSettings.Binning, profileService.ActiveProfile.PlateSolveSettings.Binning);
+                clone.Binning = new BinningMode(profileService.ActiveProfile.PlateSolveSettings.Binning, profileService.ActiveProfile.PlateSolveSettings.Binning);
             }
 
             return clone;
@@ -638,7 +638,7 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                         }
                     }
 
-                    TPAPAVM.ArcsecPerPix = AstroUtil.ArcsecPerPixel(profileService.ActiveProfile.CameraSettings.PixelSize * Binning?.X ?? 1, profileService.ActiveProfile.TelescopeSettings.FocalLength);
+                    TPAPAVM.ArcsecPerPix = AstroUtil.ArcsecPerPixel(profileService.ActiveProfile.CameraSettings.PixelSize * (Binning?.X ?? 1), profileService.ActiveProfile.TelescopeSettings.FocalLength);
                     var width = TPAPAVM.Image.Image.PixelWidth;
                     var height = TPAPAVM.Image.Image.PixelHeight;
                     TPAPAVM.Center = new Point(width / 2, height / 2);
