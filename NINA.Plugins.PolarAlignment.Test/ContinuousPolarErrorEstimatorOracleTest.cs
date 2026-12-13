@@ -78,7 +78,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(89.45714498853339, 66.65009606193605),
                 SecondPoint = new CoordinateFixture(60.63382238906891, 66.85232671761935),
                 ThirdPoint = new CoordinateFixture(31.451557865645004, 67.27218543565253),
-                CurrentPoint = new CoordinateFixture(30.09781100046436, 67.50961903301865)
+                CurrentPoint = new CoordinateFixture(30.12283944063587, 67.55067786865486)
             },
             new OracleScenario() {
                 Name = "SouthMidAltitude",
@@ -96,7 +96,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(243.97781526679935, -61.687489651701185),
                 SecondPoint = new CoordinateFixture(274.7047454265593, -62.08206704161046),
                 ThirdPoint = new CoordinateFixture(305.69934744008697, -62.219609141188236),
-                CurrentPoint = new CoordinateFixture(306.1211158713551, -61.00214112660085)
+                CurrentPoint = new CoordinateFixture(306.0120528482586, -61.007922888550986)
             },
             new OracleScenario() {
                 Name = "WrapAround",
@@ -114,7 +114,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(8.619258501145968, 77.0719144412033),
                 SecondPoint = new CoordinateFixture(339.3162761138867, 77.48883207677164),
                 ThirdPoint = new CoordinateFixture(308.99729655163503, 77.92996018032848),
-                CurrentPoint = new CoordinateFixture(305.99252525150075, 77.37658075516951)
+                CurrentPoint = new CoordinateFixture(305.9257978275433, 77.39653038312105)
             }
         };
 

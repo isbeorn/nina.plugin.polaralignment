@@ -25,6 +25,7 @@ TEMPERATURE_C = 7.0
 RELATIVE_HUMIDITY = 0.8
 WAVELENGTH_MICRON = 0.574
 MEASUREMENT_ROTATION_DEGREES = 30.0
+SIDEREAL_DEGREES_PER_SECOND = 360.0 / 86164.09053083288
 
 
 def normalize_degrees(value):
@@ -178,9 +179,17 @@ def generate_site_scenarios(site_name,
             second_coordinate = icrs_from_plugin_vector(second_vector, reference_time, location)
             third_coordinate = icrs_from_plugin_vector(third_vector, reference_time, location)
 
-            reference_vector_now, _, _ = plugin_vector_from_icrs(third_coordinate, observation_time, location)
+            # Real tracking mount: between reference_time and observation_time, the RA drive rotates the
+            # physical OTA around the mount's misaligned polar axis at sidereal rate. Because the RA drive
+            # sits on top of the Alt/Az base, the final sky vector Q(e_res) * R_RA(dt) * Q(e_init)^(-1) * v0
+            # is identical to tracking around axis_vector and applying Q(e_res) * Q(e_init)^(-1).
+            elapsed_seconds = float((observation_time - reference_time).to_value("sec"))
+            sidereal_sign = -1.0 if latitude_degrees >= 0 else 1.0
+            tracked_vector = rodrigues(third_vector, axis_vector, sidereal_sign * SIDEREAL_DEGREES_PER_SECOND * elapsed_seconds)
+            if abs(float(np.dot(tracked_vector, axis_vector) - np.dot(third_vector, axis_vector))) > 1e-12:
+                raise AssertionError("Sidereal tracking did not stay on a circle around the mount polar axis.")
 
-            corrected_vector = apply_physical_mount_adjustment(reference_vector_now,
+            corrected_vector = apply_physical_mount_adjustment(tracked_vector,
                                                                latitude_degrees,
                                                                initial_azimuth_error_degrees,
                                                                initial_altitude_error_degrees,

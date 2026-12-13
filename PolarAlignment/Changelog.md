@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continuous error estimator: Modeled sidereal tracking around the misaligned mount axis so elapsed time during adjustments no longer introduces drift into the reported polar error.
 - Selecting a reference star on the live image now updates only the overlay and no longer alters the reported polar error or feeds duplicate observations into automated adjustments.
 - Plate-solved measurements now freeze their timestamp to the image exposure midpoint instead of the live clock at solve completion, preventing slow or variable plate solves from skewing initial and live alignment errors.
 - Continuous error estimator: Fixed an altitude-axis rotation bug that left a residual azimuth and altitude error after correcting large initial two-axis misalignments.
