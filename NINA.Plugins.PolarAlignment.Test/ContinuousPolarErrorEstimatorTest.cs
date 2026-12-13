@@ -464,8 +464,108 @@ namespace NINA.Plugins.PolarAlignment.Test {
             overlay.HasErrorEstimate.Should().BeTrue();
             var azimuthErrorDegrees = overlay.AzimuthErrorDegrees.GetValueOrDefault();
             var altitudeErrorDegrees = overlay.AltitudeErrorDegrees.GetValueOrDefault();
-            azimuthErrorDegrees.Should().BeApproximately(2.0075, 1e-3);
-            altitudeErrorDegrees.Should().BeApproximately(-0.1853, 1e-3);
+            azimuthErrorDegrees.Should().BeApproximately(1.9891, 1e-3);
+            altitudeErrorDegrees.Should().BeApproximately(-0.1779, 1e-3);
+        }
+
+        [TestCase(48.0, 5.0, 5.0, 0.0, 0.0)]
+        [TestCase(48.0, 5.0, 5.0, 2.0, 1.0)]
+        [TestCase(48.0, 5.0, 5.0, 5.0, 0.0)]
+        [TestCase(-33.0, -5.0, 5.0, 0.0, 0.0)]
+        [TestCase(-33.0, -5.0, 5.0, -2.0, 1.0)]
+        [TestCase(-33.0, -5.0, 5.0, -5.0, 0.0)]
+        public void ContinuousPolarErrorEstimator_ForwardModel_MapsInitialMountAxisToResidualMountAxis(
+            double latitudeDegrees,
+            double initialAzimuthErrorDegrees,
+            double initialAltitudeErrorDegrees,
+            double residualAzimuthErrorDegrees,
+            double residualAltitudeErrorDegrees) {
+            var latitude = Angle.ByDegree(latitudeDegrees);
+            var longitude = Angle.ByDegree(7.0);
+            var elevation = 250d;
+            var observationTime = new DateTime(2024, 10, 1, 21, 0, 0, DateTimeKind.Utc);
+            var time = new FixedTime(observationTime);
+            var refraction = new RefractionParameters(0, 0.0001, 0, 0);
+
+            var poleAltitude = Math.Abs(latitudeDegrees);
+            var initialAxisAzimuth = latitudeDegrees > 0
+                ? NormalizeDegrees360(initialAzimuthErrorDegrees)
+                : NormalizeDegrees360(180d + initialAzimuthErrorDegrees);
+            var initialAxisAltitude = latitudeDegrees > 0
+                ? poleAltitude + initialAltitudeErrorDegrees
+                : poleAltitude - initialAltitudeErrorDegrees;
+            var expectedResidualAxisAzimuth = latitudeDegrees > 0
+                ? NormalizeDegrees360(residualAzimuthErrorDegrees)
+                : NormalizeDegrees360(180d + residualAzimuthErrorDegrees);
+            var expectedResidualAxisAltitude = latitudeDegrees > 0
+                ? poleAltitude + residualAltitudeErrorDegrees
+                : poleAltitude - residualAltitudeErrorDegrees;
+
+            var initialAxisEquatorial = new TopocentricCoordinates(Angle.ByDegree(initialAxisAzimuth),
+                                                                   Angle.ByDegree(initialAxisAltitude),
+                                                                   latitude,
+                                                                   longitude,
+                                                                   elevation,
+                                                                   time)
+                .Transform(Epoch.J2000, refraction.PressureHPa, refraction.Temperature, refraction.RelativeHumidity, refraction.Wavelength);
+
+            var movedAxis = ContinuousPolarErrorEstimator.GetTopocentricCoordinateForResidual(initialAxisEquatorial,
+                                                                                              initialAzimuthErrorDegrees,
+                                                                                              initialAltitudeErrorDegrees,
+                                                                                              residualAzimuthErrorDegrees,
+                                                                                              residualAltitudeErrorDegrees,
+                                                                                              latitude,
+                                                                                              longitude,
+                                                                                              elevation,
+                                                                                              refraction,
+                                                                                              observationTime);
+
+            NormalizeSignedDegrees(movedAxis.Azimuth.Degree - expectedResidualAxisAzimuth).Should().BeApproximately(0.0, 0.1 / 3600.0);
+            movedAxis.Altitude.Degree.Should().BeApproximately(expectedResidualAxisAltitude, 0.1 / 3600.0);
+        }
+
+        [TestCase(48.0, 7.0, 250.0, 35.0, 55.0, 5.0, 5.0, 0.0, 0.0)]
+        [TestCase(48.0, 7.0, 250.0, 35.0, 55.0, 5.0, 5.0, 5.0, 0.0)]
+        [TestCase(-33.0, 151.0, 40.0, 210.0, 50.0, -5.0, 5.0, 0.0, 0.0)]
+        [TestCase(-33.0, 151.0, 40.0, 210.0, 50.0, -5.0, 5.0, -5.0, 0.0)]
+        public void ContinuousPolarErrorEstimator_ExactRecovery_LargeTwoAxisAndAltitudeOnlyMoves(
+            double latitudeDegrees,
+            double longitudeDegrees,
+            double elevation,
+            double referenceAzimuthDegrees,
+            double referenceAltitudeDegrees,
+            double initialAzimuthErrorDegrees,
+            double initialAltitudeErrorDegrees,
+            double residualAzimuthErrorDegrees,
+            double residualAltitudeErrorDegrees) {
+            var latitude = Angle.ByDegree(latitudeDegrees);
+            var longitude = Angle.ByDegree(longitudeDegrees);
+            var startTime = new DateTime(2024, 10, 1, 21, 0, 0, DateTimeKind.Utc);
+            var currentTime = startTime.AddMinutes(5);
+
+            var determination = CreateDetermination(latitude,
+                                                    longitude,
+                                                    elevation,
+                                                    startTime,
+                                                    referenceAzimuthDegrees,
+                                                    referenceAltitudeDegrees,
+                                                    initialAzimuthErrorDegrees,
+                                                    initialAltitudeErrorDegrees);
+            var currentFrame = CreateCurrentFrame(determination,
+                                                  currentTime,
+                                                  residualAzimuthErrorDegrees,
+                                                  residualAltitudeErrorDegrees);
+
+            var result = ContinuousPolarErrorEstimator.Estimate(determination,
+                                                                currentFrame,
+                                                                CreateRefractionParameters(),
+                                                                initialAzimuthErrorDegrees,
+                                                                initialAltitudeErrorDegrees);
+
+            result.Success.Should().BeTrue();
+            result.AzimuthErrorDegrees.Should().BeApproximately(residualAzimuthErrorDegrees, 0.2 / 3600.0);
+            result.AltitudeErrorDegrees.Should().BeApproximately(residualAltitudeErrorDegrees, 0.2 / 3600.0);
+            result.ResidualArcSeconds.Should().BeLessThan(0.1);
         }
 
         [Test]
@@ -623,11 +723,13 @@ namespace NINA.Plugins.PolarAlignment.Test {
                                                                                        refraction.Wavelength,
                                                                                        observationTime);
             var vector = Vector3.CoordinatesToUnitVector(topocentric);
-            var deltaAzimuthDegrees = determination.InitialMountAxisAzimuthError.Degree - residualAzimuthErrorDegrees;
+            // Physical rigid-body mount transition Q(e_res) * Q(e_init)^(-1) = R_z(-e_az_res) * R_y(dAlt) * R_z(+e_az_init):
+            // unwind initial azimuth onto the meridian, apply altitude tilt about pier West (0,1,0), then wind to residual azimuth.
+            var initialAzimuthDegrees = determination.InitialMountAxisAzimuthError.Degree;
             var deltaAltitudeDegrees = determination.InitialMountAxisAltitudeError.Degree - residualAltitudeErrorDegrees;
-            var azimuthAdjusted = Vector3.RotateByRodrigues(vector, new Vector3(0, 0, 1), Angle.ByDegree(deltaAzimuthDegrees));
-            var altitudeAxis = Vector3.RotateByRodrigues(new Vector3(0, 1, 0), new Vector3(0, 0, 1), Angle.ByDegree(deltaAzimuthDegrees));
-            var correctedVector = Vector3.RotateByRodrigues(azimuthAdjusted, altitudeAxis, Angle.ByDegree(deltaAltitudeDegrees));
+            var onMeridian = Vector3.RotateByRodrigues(vector, new Vector3(0, 0, 1), Angle.ByDegree(initialAzimuthDegrees));
+            var altitudeAdjusted = Vector3.RotateByRodrigues(onMeridian, new Vector3(0, 1, 0), Angle.ByDegree(deltaAltitudeDegrees));
+            var correctedVector = Vector3.RotateByRodrigues(altitudeAdjusted, new Vector3(0, 0, 1), Angle.ByDegree(-residualAzimuthErrorDegrees));
             var coordinates = correctedVector
                 .ToTopocentric(determination.Latitude, determination.Longitude, determination.Elevation, new FixedTime(observationTime))
                 .Transform(Epoch.J2000,

@@ -9,8 +9,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
     /// Oracle-style validation for the continuous correction path.
     ///
     /// The coordinate fixtures in this file were generated outside the production C# code using
-    /// Astropy 7.2.0 for the coordinate transforms plus a separate Python implementation of the
-    /// Rodrigues rotations in the plugin's local horizontal basis.
+    /// Astropy 7.2.0 for the coordinate transforms plus an independent rigid-body mount pose
+    /// transformation Q(e_residual) * Q(e_initial)^(-1) in the plugin's local horizontal basis.
     /// That makes these tests a real cross-check against an independent implementation instead of
     /// another exercise of the production math helpers.
     ///
@@ -78,7 +78,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(89.45714498853339, 66.65009606193605),
                 SecondPoint = new CoordinateFixture(60.63382238906891, 66.85232671761935),
                 ThirdPoint = new CoordinateFixture(31.451557865645004, 67.27218543565253),
-                CurrentPoint = new CoordinateFixture(30.11892555731704, 67.50218284284956)
+                CurrentPoint = new CoordinateFixture(30.09781100046436, 67.50961903301865)
             },
             new OracleScenario() {
                 Name = "SouthMidAltitude",
@@ -96,7 +96,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(243.97781526679935, -61.687489651701185),
                 SecondPoint = new CoordinateFixture(274.7047454265593, -62.08206704161046),
                 ThirdPoint = new CoordinateFixture(305.69934744008697, -62.219609141188236),
-                CurrentPoint = new CoordinateFixture(306.1387133095956, -61.00688840430161)
+                CurrentPoint = new CoordinateFixture(306.1211158713551, -61.00214112660085)
             },
             new OracleScenario() {
                 Name = "WrapAround",
@@ -114,7 +114,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 FirstPoint = new CoordinateFixture(8.619258501145968, 77.0719144412033),
                 SecondPoint = new CoordinateFixture(339.3162761138867, 77.48883207677164),
                 ThirdPoint = new CoordinateFixture(308.99729655163503, 77.92996018032848),
-                CurrentPoint = new CoordinateFixture(306.01349487291213, 77.37699001231734)
+                CurrentPoint = new CoordinateFixture(305.99252525150075, 77.37658075516951)
             }
         };
 

@@ -247,7 +247,7 @@ namespace NINA.Plugins.PolarAlignment {
 
             // Then rotate around the horizontal axis associated with the new azimuth. This models altitude
             // adjustment after the azimuth change has already been applied.
-            var altitudeAxis = Vector3.RotateByRodrigues(new Vector3(0, 1, 0), new Vector3(0, 0, 1), azimuthRotation);
+            var altitudeAxis = Vector3.RotateByRodrigues(new Vector3(0, 1, 0), new Vector3(0, 0, 1), Angle.ByDegree(-residualAzimuthErrorDegrees));
             var correctedVector = Vector3.RotateByRodrigues(azimuthAdjusted, altitudeAxis, altitudeRotation);
 
             return correctedVector.ToTopocentric(latitude, longitude, elevation, new FixedDateTime(observationTime));

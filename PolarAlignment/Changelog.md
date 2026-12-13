@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Continuous error estimator: Fixed an altitude-axis rotation bug that left a residual azimuth and altitude error after correcting large initial two-axis misalignments.
+
 ## Version 2.2.8.0
 
 - UPAS: Fixed automatic alignment getting stuck on large azimuth errors while repeatedly adjusting altitude, including when altitude was already close to alignment.
