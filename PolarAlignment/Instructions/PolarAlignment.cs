@@ -942,6 +942,7 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                 token.ThrowIfCancellationRequested();
 
                 if (image != null) {
+                    var captureCompletedUtc = DateTime.UtcNow;
                     context.Image = image;
 
                     var imageSolver = plateSolverFactory.GetImageSolver(solver, blindSolver);
@@ -967,7 +968,10 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                     } catch (Exception ex) when (token.IsCancellationRequested) {
                         throw new OperationCanceledException("Plate solve was cancelled.", ex, token);
                     }
-                    if (!result.Success) {
+                    if (result.Success && result.Coordinates != null) {
+                        var observationTime = ResolveExposureMidpoint(image, captureCompletedUtc, ExposureTime);
+                        result.Coordinates = FreezeCoordinatesTimestamp(result.Coordinates, observationTime);
+                    } else if (!result.Success) {
                         usedSearchRadius += searchRadiusIncrementOnFailure;
                         await CoreUtil.Wait(TimeSpan.FromSeconds(1), token, progress, "Plate solve failed. Retrying...");
                     }
@@ -976,6 +980,42 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                 }
             } while (result.Success == false);
             return result;
+        }
+
+        private static DateTime ResolveExposureMidpoint(IRenderedImage image, DateTime captureCompletedUtc, double fallbackExposureSeconds) {
+            var imageMeta = image?.RawImageData?.MetaData?.Image;
+            if (imageMeta != null) {
+                if (imageMeta.ExposureMidPoint > DateTime.MinValue) {
+                    return imageMeta.ExposureMidPoint;
+                }
+                if (imageMeta.ExposureStart > DateTime.MinValue) {
+                    var exposureDuration = imageMeta.ExposureTime > 0 ? imageMeta.ExposureTime : Math.Max(0, fallbackExposureSeconds);
+                    return imageMeta.ExposureStart.AddSeconds(exposureDuration / 2.0);
+                }
+            }
+
+            return captureCompletedUtc.AddSeconds(-Math.Max(0, fallbackExposureSeconds) / 2.0);
+        }
+
+        private static Coordinates FreezeCoordinatesTimestamp(Coordinates coordinates, DateTime observationTime) {
+            return new Coordinates(Angle.ByDegree(coordinates.RADegrees),
+                                   Angle.ByDegree(coordinates.Dec),
+                                   coordinates.Epoch,
+                                   new FixedObservationDateTime(observationTime));
+        }
+
+        private sealed class FixedObservationDateTime : ICustomDateTime {
+            private readonly DateTime observationTime;
+
+            public FixedObservationDateTime(DateTime observationTime) {
+                this.observationTime = observationTime;
+            }
+
+            public DateTime Now => observationTime;
+
+            public DateTime UtcNow => observationTime.Kind == DateTimeKind.Utc
+                ? observationTime
+                : observationTime.ToUniversalTime();
         }
 
         private double Distance(double raDegrees1, double raDegrees2) {
