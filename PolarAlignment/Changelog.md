@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Converted weather relative humidity from percent (0–100%) to the 0–1 fraction expected by atmospheric refraction calculations, with fallback for invalid readings.
 - Rejected duplicate or collinear three-point measurements with a clear error instead of reporting a bogus zero-vector polar axis solution.
 - Fixed a crash (`OverflowException`) during automated RA slews when a mount reports an empty rate list or a minimum supported rate higher than the configured Move Rate, and respected telescope settle time and cancellation in unconnected manual mode.
 - Fixed missing binning fallback when cloning sequence items and fixed an image-scale calculation bug when binning was unset.

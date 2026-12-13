@@ -286,7 +286,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 Connected = true,
                 Pressure = 1005,
                 Temperature = 7,
-                Humidity = 0.8
+                Humidity = 80
             }, 0.574);
         }
 

@@ -32,8 +32,10 @@ namespace NINA.Plugins.PolarAlignment {
                     temperature = standardTemperature;
                 }
                 var humidity = info.Humidity;
-                if (double.IsNaN(humidity)) {
+                if (double.IsNaN(humidity) || humidity < 0 || humidity > 100) {
                     humidity = standardHumidity;
+                } else {
+                    humidity /= 100.0;
                 }
                 return new RefractionParameters(pressure, temperature, humidity, wavelength);
             } else {
