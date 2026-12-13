@@ -514,6 +514,7 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                             await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, localCTS.Token);
                         } else {
                             Logger.Info($"Starting from current position {telescopeMediator.GetCurrentPosition()}");
+                            SetTrackingSidereal(true);
                         }
 
                     } else {
