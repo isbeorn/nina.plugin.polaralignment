@@ -162,7 +162,7 @@ namespace NINA.Plugins.PolarAlignment {
         }
 
         private async Task UpdateReferenceStarOverlay(CancellationToken token) {
-            var refractionParams = RefractionParameters.GetRefractionParameters(weatherDataMediator.GetInfo());
+            var refractionParams = RefractionParameters.GetRefractionParameters(weatherDataMediator?.GetInfo());
             var useContinuousErrorEstimator = UseContinuousErrorEstimator;
             var overlay = await Task.Run(() => useContinuousErrorEstimator
                 ? BuildErrorDetailComputation(PolarErrorDetermination,
@@ -176,7 +176,8 @@ namespace NINA.Plugins.PolarAlignment {
                                                     ArcsecPerPix,
                                                     refractionParams),
                                          token);
-            ApplyErrorDetailComputation(overlay);
+            ErrorDetail = overlay.Current;
+            ErrorDetail2 = overlay.Initial;
         }
 
 
