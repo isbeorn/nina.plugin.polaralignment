@@ -149,6 +149,70 @@ namespace NINA.Plugins.PolarAlignment.Test {
             polarAlignment.TPAPAVM.ArcsecPerPix.Should().BeApproximately(expectedArcsecPerPix, 1e-6);
         }
 
+        [Test]
+        public async Task MoveToNextPoint_WhenMinimumSupportedRateExceedsMoveRate_UsesSmallestSupportedRateInsteadOfZero() {
+            var mountRa = 100.0;
+            var commandedRates = new List<double>();
+            var telescopeMediator = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo {
+                    Connected = true,
+                    CanMovePrimaryAxis = true,
+                    PrimaryAxisRates = new List<(double, double)> { (4.0, 8.0) }
+                };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(mountRa), Angle.ByDegree(45.0), Epoch.J2000);
+                handlers[nameof(ITelescopeMediator.MoveAxis)] = args => {
+                    if (args.Length > 1 && args[1] is double r) {
+                        commandedRates.Add(r);
+                        if (Math.Abs(r) > 0) {
+                            mountRa += 15.0;
+                        }
+                    }
+                    return null;
+                };
+            });
+
+            var polarAlignment = CreatePolarAlignment(telescopeMediator, Stub.For<IImagingMediator>());
+            polarAlignment.EastDirection = true;
+            var moveToNextPoint = typeof(Instructions.PolarAlignment).GetMethod("MoveToNextPoint", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var task = (Task)moveToNextPoint.Invoke(polarAlignment, new object[] { 10.0, 3.0, new Progress<ApplicationStatus>(), CancellationToken.None })!;
+            await task;
+
+            commandedRates.Should().Contain(4.0);
+            commandedRates.Last().Should().Be(0.0);
+        }
+
+        [Test]
+        public async Task MoveToNextPoint_WhenPrimaryAxisRatesEmpty_FallsBackToRequestedRateInsteadOfThrowing() {
+            var mountRa = 100.0;
+            var commandedRates = new List<double>();
+            var telescopeMediator = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo {
+                    Connected = true,
+                    CanMovePrimaryAxis = true,
+                    PrimaryAxisRates = new List<(double, double)>()
+                };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(mountRa), Angle.ByDegree(45.0), Epoch.J2000);
+                handlers[nameof(ITelescopeMediator.MoveAxis)] = args => {
+                    if (args.Length > 1 && args[1] is double r) {
+                        commandedRates.Add(r);
+                        if (Math.Abs(r) > 0) {
+                            mountRa += 15.0;
+                        }
+                    }
+                    return null;
+                };
+            });
+
+            var polarAlignment = CreatePolarAlignment(telescopeMediator, Stub.For<IImagingMediator>());
+            polarAlignment.EastDirection = true;
+            var moveToNextPoint = typeof(Instructions.PolarAlignment).GetMethod("MoveToNextPoint", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var task = (Task)moveToNextPoint.Invoke(polarAlignment, new object[] { 10.0, 3.0, new Progress<ApplicationStatus>(), CancellationToken.None })!;
+            await task;
+
+            commandedRates.Should().Contain(3.0);
+            commandedRates.Last().Should().Be(0.0);
+        }
+
         private static Instructions.PolarAlignment CreatePolarAlignment(ITelescopeMediator telescopeMediator,
                                                                         IImagingMediator imagingMediator,
                                                                         IPlateSolverFactory? plateSolverFactory = null,

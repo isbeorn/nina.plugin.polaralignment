@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed a crash (`OverflowException`) during automated RA slews when a mount reports an empty rate list or a minimum supported rate higher than the configured Move Rate, and respected telescope settle time and cancellation in unconnected manual mode.
 - Fixed missing binning fallback when cloning sequence items and fixed an image-scale calculation bug when binning was unset.
 - Enabled sidereal tracking before the first exposure when "Start from current position" is active in automatic mode, preventing an untracked first measurement.
 - UPAS automated adjustments: Prevented small measurement jitter near alignment from resetting the learned response model into a large re-probe, and scaled solver damping so fine-geared axes respond reliably.

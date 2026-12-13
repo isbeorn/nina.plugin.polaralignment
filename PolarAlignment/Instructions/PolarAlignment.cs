@@ -336,7 +336,7 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                     traveledFarEnough = false;
 
                     progress.Report(new ApplicationStatus() { Status = $"Move mount along RA axis! {Math.Round(distance, 2)}°/{Math.Round(totalDistance, 2)}°" });
-                    await Task.Delay(TimeSpan.FromSeconds(1));
+                    await Task.Delay(TimeSpan.FromSeconds(1), token);
                 } else {
                     traveledFarEnough = true;
                 }
@@ -353,6 +353,9 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                     progress.Report(new ApplicationStatus() { Status = $"Waiting for dome to synchronize" });
                     await domeMediator.WaitForDomeSynchronization(token);
                 }
+                solve = await Solve(TPAPAVM, 5.0, progress, token);
+            } else if (profileService.ActiveProfile.TelescopeSettings.SettleTime > 0) {
+                await CoreUtil.Wait(TimeSpan.FromSeconds(profileService.ActiveProfile.TelescopeSettings.SettleTime), token, progress, "Settling");
                 solve = await Solve(TPAPAVM, 5.0, progress, token);
             }
 
@@ -1023,20 +1026,40 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
             return 180 - Math.Abs(Math.Abs(raDegrees1 - raDegrees2) - 180);
         }
 
+        private static double ResolveSupportedMoveRate(IList<(double, double)> rates, double requestedRate) {
+            if (rates == null || rates.Count == 0) {
+                return requestedRate;
+            }
+
+            if (rates.Any(x => x.Item1 <= requestedRate && requestedRate <= x.Item2)) {
+                return requestedRate;
+            }
+
+            var lowerRates = rates.Where(x => x.Item2 > 0 && x.Item2 < requestedRate).OrderBy(x => x.Item2).ToList();
+            if (lowerRates.Count > 0) {
+                return lowerRates[lowerRates.Count - 1].Item2;
+            }
+
+            var higherRates = rates.Where(x => x.Item1 > requestedRate).OrderBy(x => x.Item1).ToList();
+            if (higherRates.Count > 0) {
+                return higherRates[0].Item1;
+            }
+
+            var positiveMaxRates = rates.Where(x => x.Item2 > 0).OrderBy(x => x.Item2).ToList();
+            return positiveMaxRates.Count > 0 ? positiveMaxRates[0].Item2 : requestedRate;
+        }
+
         private async Task MoveToNextPoint(double moveDistance, double rate, IProgress<ApplicationStatus> progress, CancellationToken token) {
             try {
                 var startPosition = telescopeMediator.GetCurrentPosition();
                 var currentPosition = telescopeMediator.GetCurrentPosition();
                 var rates = telescopeMediator.GetInfo().PrimaryAxisRates;
-
-                var foundRate = rates
-                    .OrderBy(x => x.Item2).LastOrDefault(x => x.Item1 <= rate && rate <= x.Item2 || x.Item2 < rate);
-
-                var adjustedRate = rate;
-                if (foundRate.Item2 < rate) {
-                    Logger.Warning($"Provided MoveRate of {rate} is not supported. Using {foundRate.Item2} instead");
-                    //The closest rate is below the specified move rate as no move rate is found for the value
-                    adjustedRate = foundRate.Item2;
+                var adjustedRate = ResolveSupportedMoveRate(rates, rate);
+                if (adjustedRate <= 0) {
+                    throw new SequenceEntityFailedException($"No valid primary axis move rate is available for requested rate {rate}.");
+                }
+                if (adjustedRate != rate) {
+                    Logger.Warning($"Provided MoveRate of {rate} is not supported. Using {adjustedRate} instead");
                 }
 
                 Logger.Info($"Moving axis by {adjustedRate} into direction {(EastDirection ? "East" : "West")} until distance {moveDistance}° is traveled");
