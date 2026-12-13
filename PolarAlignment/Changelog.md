@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Version 2.2.9.0
 
 - Converted weather relative humidity from percent (0–100%) to the 0–1 fraction expected by atmospheric refraction calculations, with fallback for invalid readings.
 - Rejected duplicate or collinear three-point measurements with a clear error instead of reporting a bogus zero-vector polar axis solution.
