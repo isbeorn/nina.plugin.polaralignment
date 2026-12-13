@@ -308,6 +308,31 @@ namespace NINA.Plugins.PolarAlignment.Test {
         }
 
         [Test]
+        public void PolarErrorDetermination_GetDestinationCoordinates_AppliesRefractionParameters() {
+            var latitude = Angle.ByDegree(40.0);
+            var longitude = Angle.ByDegree(0.0);
+            var elevation = 250d;
+            var startTime = new DateTime(2024, 9, 21, 22, 0, 0, DateTimeKind.Utc);
+            var refraction = CreateRefractionParameters();
+
+            // Low-altitude field toward north (Az=0°, Alt=15°) where refraction is ~3.5 arcminutes.
+            var determination = CreateDetermination(latitude, longitude, elevation, startTime, 0.0, 15.0, 0.0, 2.0, verifyRecoveredInitialError: false);
+            determination.CurrentReferenceFrame = determination.InitialReferenceFrame;
+
+            var destinationNoMove = determination.GetDestinationCoordinates(0.0, 0.0, refraction);
+            var expectedApparent = determination.InitialReferenceFrame.Coordinates.Transform(latitude,
+                                                                                             longitude,
+                                                                                             elevation,
+                                                                                             refraction.PressureHPa,
+                                                                                             refraction.Temperature,
+                                                                                             refraction.RelativeHumidity,
+                                                                                             refraction.Wavelength,
+                                                                                             startTime);
+
+            destinationNoMove.Altitude.Degree.Should().BeApproximately(expectedApparent.Altitude.Degree, 0.1 / 3600.0);
+        }
+
+        [Test]
         public void PolarErrorDetermination_GetDestinationCoordinates_AppliesLegacyAdjustmentSign() {
             var latitude = Angle.ByDegree(52.0);
             var longitude = Angle.ByDegree(13.0);
@@ -326,7 +351,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
                                                                       refraction);
             var expected = GetLegacyDestinationCoordinates(determination,
                                                            -determination.InitialMountAxisAzimuthError.Degree,
-                                                           -determination.InitialMountAxisAltitudeError.Degree);
+                                                           -determination.InitialMountAxisAltitudeError.Degree,
+                                                           refraction);
 
             NormalizeSignedDegrees(destination.Azimuth.Degree - expected.Azimuth.Degree).Should().BeApproximately(0, 0.1 / 3600.0);
             destination.Altitude.Degree.Should().BeApproximately(expected.Altitude.Degree, 0.1 / 3600.0);
@@ -375,7 +401,11 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 return determination.GetDestinationCoordinates(azimuthAngleDegrees,
                                                                altitudeAngleDegrees,
                                                                refraction)
-                    .Transform(Epoch.J2000)
+                    .Transform(Epoch.J2000,
+                               refraction.PressureHPa,
+                               refraction.Temperature,
+                               refraction.RelativeHumidity,
+                               refraction.Wavelength)
                     .XYProjection(currentFrame.Coordinates,
                                   center,
                                   arcsecPerPix,
@@ -702,15 +732,16 @@ namespace NINA.Plugins.PolarAlignment.Test {
 
         private static TopocentricCoordinates GetLegacyDestinationCoordinates(PolarErrorDetermination determination,
                                                                               double azimuthAngleDegrees,
-                                                                              double altitudeAngleDegrees) {
+                                                                              double altitudeAngleDegrees,
+                                                                              RefractionParameters refractionParameters) {
             var observationTime = determination.CurrentReferenceFrame.Coordinates.DateTime;
             var referenceTopocentric = determination.InitialReferenceFrame.Coordinates.Transform(determination.Latitude,
                                                                                                 determination.Longitude,
                                                                                                 determination.Elevation,
-                                                                                                0,
-                                                                                                0,
-                                                                                                0,
-                                                                                                0,
+                                                                                                refractionParameters.PressureHPa,
+                                                                                                refractionParameters.Temperature,
+                                                                                                refractionParameters.RelativeHumidity,
+                                                                                                refractionParameters.Wavelength,
                                                                                                 observationTime.Now);
             var referenceVector = Vector3.CoordinatesToUnitVector(referenceTopocentric);
             var azimuthRotation = Angle.ByDegree(azimuthAngleDegrees);

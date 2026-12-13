@@ -379,9 +379,15 @@ namespace NINA.Plugins.PolarAlignment {
             var pointShift = center - originPixel;
             originPixel = originPixel + pointShift * 2;
 
+            refractionParams = refractionParams ?? RefractionParameters.GetRefractionParameters();
             var destinationAltAz = determination.GetDestinationCoordinates(-determination.InitialMountAxisAzimuthError.Degree,
                                                                            -determination.InitialMountAxisAltitudeError.Degree,
-                                                                           refractionParams).Transform(Epoch.J2000);
+                                                                           refractionParams)
+                .Transform(Epoch.J2000,
+                           refractionParams.PressureHPa,
+                           refractionParams.Temperature,
+                           refractionParams.RelativeHumidity,
+                           refractionParams.Wavelength);
             var destinationPixel = destinationAltAz.XYProjection(currentCenter.Coordinates,
                                                                  center,
                                                                  arcsecPerPix,
@@ -391,7 +397,12 @@ namespace NINA.Plugins.PolarAlignment {
 
             var originalAzimuthAltAz = determination.GetDestinationCoordinates(-determination.InitialMountAxisAzimuthError.Degree,
                                                                                0,
-                                                                               refractionParams).Transform(Epoch.J2000);
+                                                                               refractionParams)
+                .Transform(Epoch.J2000,
+                           refractionParams.PressureHPa,
+                           refractionParams.Temperature,
+                           refractionParams.RelativeHumidity,
+                           refractionParams.Wavelength);
             var originalAzimuthPixel = originalAzimuthAltAz.XYProjection(currentCenter.Coordinates,
                                                                          center,
                                                                          arcsecPerPix,
@@ -409,7 +420,12 @@ namespace NINA.Plugins.PolarAlignment {
 
             var originalAltitudeAltAz = determination.GetDestinationCoordinates(0,
                                                                                 -determination.InitialMountAxisAltitudeError.Degree,
-                                                                                refractionParams).Transform(Epoch.J2000);
+                                                                                refractionParams)
+                .Transform(Epoch.J2000,
+                           refractionParams.PressureHPa,
+                           refractionParams.Temperature,
+                           refractionParams.RelativeHumidity,
+                           refractionParams.Wavelength);
             var originalAltitudePixel = originalAltitudeAltAz.XYProjection(currentCenter.Coordinates,
                                                                            center,
                                                                            arcsecPerPix,
@@ -472,11 +488,16 @@ namespace NINA.Plugins.PolarAlignment {
             var pointShift = center - originPixel;
             originPixel = originPixel + pointShift * 2;
 
+            refractionParams = refractionParams ?? RefractionParameters.GetRefractionParameters();
             Point ProjectDestination(double azimuthAngleDegrees, double altitudeAngleDegrees) {
                 var coordinates = determination.GetDestinationCoordinates(azimuthAngleDegrees,
                                                                           altitudeAngleDegrees,
                                                                           refractionParams)
-                    .Transform(Epoch.J2000);
+                    .Transform(Epoch.J2000,
+                               refractionParams.PressureHPa,
+                               refractionParams.Temperature,
+                               refractionParams.RelativeHumidity,
+                               refractionParams.Wavelength);
 
                 return coordinates.XYProjection(currentCenter.Coordinates,
                                                 center,
@@ -1041,14 +1062,15 @@ namespace NINA.Plugins.PolarAlignment {
 
         public TopocentricCoordinates GetDestinationCoordinates(double azAngle, double altAngle, RefractionParameters refractionParameters) {
             // Keep both transforms on the same clock as the frame onto which the destination is projected.
+            refractionParameters = refractionParameters ?? RefractionParameters.GetRefractionParameters();
             var observationTime = CurrentReferenceFrame.Coordinates.DateTime;
             var referenceTopocentric = InitialReferenceFrame.Coordinates.Transform(Latitude,
                                                                                    Longitude,
                                                                                    Elevation,
-                                                                                   0,
-                                                                                   0,
-                                                                                   0,
-                                                                                   0,
+                                                                                   refractionParameters.PressureHPa,
+                                                                                   refractionParameters.Temperature,
+                                                                                   refractionParameters.RelativeHumidity,
+                                                                                   refractionParameters.Wavelength,
                                                                                    observationTime.Now);
             var referenceVector = Vector3.CoordinatesToUnitVector(referenceTopocentric);
 
