@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 2.2.9.1
+
+- Fixed a memory leak: every Three Point Polar Alignment instruction that was created or copied stayed in memory until N.I.N.A. was closed.
+
 ## Version 2.2.9.0
 
 - Converted weather relative humidity from percent (0–100%) to the 0–1 fraction expected by atmospheric refraction calculations, with fallback for invalid readings.

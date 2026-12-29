@@ -169,8 +169,6 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
             }
 
             TPAPAVM = new TPAPAVM(profileService, weatherDataMediator);
-            this.messageBroker.Subscribe(ResumeAlignmentTopic, this);
-            this.messageBroker.Subscribe(PauseAlignmentTopic, this);
         }
 
         private PolarAlignment(PolarAlignment copyMe) : this(copyMe.profileService, copyMe.cameraMediator, copyMe.imagingMediator, copyMe.fwMediator, copyMe.telescopeMediator, copyMe.plateSolverFactory, copyMe.domeMediator, copyMe.weatherDataMediator, copyMe.messageBroker, copyMe.guiderMediator) {
@@ -442,10 +440,16 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
         /// <param name="token">When a cancel signal is triggered from outside, this token can be used to register to it or check if it is cancelled</param>
         /// <returns></returns>
         public override async Task Execute(IProgress<ApplicationStatus> bridgeProgress, CancellationToken token) {
+            EventHandler onWindowClosed = null;
             try {
                 using (var localCTS = CancellationTokenSource.CreateLinkedTokenSource(token)) {
                     Guid correlatedGuid = Guid.NewGuid();
                     pauseTS = new PauseTokenSource();
+
+                    // Only while running, otherwise the message broker would keep every instance alive
+                    messageBroker?.Subscribe(ResumeAlignmentTopic, this);
+                    messageBroker?.Subscribe(PauseAlignmentTopic, this);
+
                     try {
                         TPAPAVM?.Dispose();
                     } catch { }
@@ -458,11 +462,12 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                     });
 
                     windowService.Show(TPAPAVM, Loc.Instance["LblPolarAlignment"], System.Windows.ResizeMode.CanResizeWithGrip, System.Windows.WindowStyle.SingleBorderWindow);
-                    windowService.OnClosed += (s, e) => {
+                    onWindowClosed = (s, e) => {
                         try {
                             localCTS?.Cancel();
                         } catch { }
                     };
+                    windowService.OnClosed += onWindowClosed;
 
                     if (guiderMediator?.GetInfo()?.Connected == true) { 
                         Logger.Info("Stopping guiding to start polar alignment.");
@@ -793,12 +798,16 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                 Notification.ShowError("Three Point Polar Alignment failed - " + ex.Message);
                 throw;
             } finally {
+                messageBroker?.Unsubscribe(ResumeAlignmentTopic, this);
+                messageBroker?.Unsubscribe(PauseAlignmentTopic, this);
+
                 try {
                     await CloseBridgeSessionAsync();
                 } catch (Exception) { }
                 try {
                     await windowService?.Close();
                 } catch { }
+                windowService.OnClosed -= onWindowClosed;
                 try {
                     TPAPAVM?.Dispose();
                 } catch (Exception) { }
