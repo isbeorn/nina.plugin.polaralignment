@@ -66,6 +66,63 @@ namespace NINA.Plugins.PolarAlignment.Test {
         }
 
         [Test]
+        public async Task Execute_SubscribesOnlyWhileRunning() {
+            using var cts = new CancellationTokenSource();
+            var topics = new List<string>();
+            var subscribers = new List<object>();
+            var windowHandlers = new List<object>();
+            var topicsWhileRunning = Array.Empty<string>();
+            var windowHandlersWhileRunning = 0;
+            var messageBroker = Stub.For<IMessageBroker>(handlers => {
+                handlers[nameof(IMessageBroker.Subscribe)] = args => {
+                    topics.Add((string)args[0]!);
+                    subscribers.Add(args[1]!);
+                    return null;
+                };
+                handlers[nameof(IMessageBroker.Unsubscribe)] = args => {
+                    topics.Remove((string)args[0]!);
+                    subscribers.Remove(args[1]!);
+                    return null;
+                };
+            });
+            var windowService = Stub.For<IWindowService>(handlers => {
+                handlers["add_OnClosed"] = args => {
+                    windowHandlers.Add(args[0]!);
+                    return null;
+                };
+                handlers["remove_OnClosed"] = args => {
+                    windowHandlers.Remove(args[0]!);
+                    return null;
+                };
+            });
+            var telescopeMediator = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo { Connected = true, CanMovePrimaryAxis = true };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(100), Angle.ByDegree(45), Epoch.J2000);
+            });
+            var imagingMediator = Stub.For<IImagingMediator>(handlers => {
+                handlers[nameof(IImagingMediator.CaptureAndPrepareImage)] = _ => {
+                    topicsWhileRunning = topics.ToArray();
+                    windowHandlersWhileRunning = windowHandlers.Count;
+                    cts.Cancel();
+                    return Task.FromCanceled<IRenderedImage>(cts.Token);
+                };
+            });
+
+            var polarAlignment = CreatePolarAlignment(telescopeMediator, imagingMediator, windowService: windowService, messageBroker: messageBroker);
+            polarAlignment.StartFromCurrentPosition = true;
+            polarAlignment.Clone();
+            subscribers.Should().BeEmpty("an instruction that never runs must not be kept by the message broker");
+
+            var act = async () => await polarAlignment.Execute(new Progress<ApplicationStatus>(), cts.Token);
+            await act.Should().ThrowAsync<OperationCanceledException>();
+
+            topicsWhileRunning.Should().BeEquivalentTo("PolarAlignmentPlugin_PolarAlignment_ResumeAlignment", "PolarAlignmentPlugin_PolarAlignment_PauseAlignment");
+            windowHandlersWhileRunning.Should().Be(1);
+            subscribers.Should().BeEmpty();
+            windowHandlers.Should().BeEmpty();
+        }
+
+        [Test]
         public void Clone_WhenBinningIsNull_PopulatesCloneBinningFromProfile() {
             var polarAlignment = CreatePolarAlignment(Stub.For<ITelescopeMediator>(), Stub.For<IImagingMediator>(), profileBinning: 2);
             polarAlignment.Binning = null;
@@ -216,7 +273,9 @@ namespace NINA.Plugins.PolarAlignment.Test {
         private static Instructions.PolarAlignment CreatePolarAlignment(ITelescopeMediator telescopeMediator,
                                                                         IImagingMediator imagingMediator,
                                                                         IPlateSolverFactory? plateSolverFactory = null,
-                                                                        short profileBinning = 1) {
+                                                                        short profileBinning = 1,
+                                                                        IWindowService? windowService = null,
+                                                                        IMessageBroker? messageBroker = null) {
             var astrometrySettings = Stub.For<IAstrometrySettings>(handlers => {
                 handlers[nameof(IAstrometrySettings.Latitude)] = _ => 48d;
                 handlers[nameof(IAstrometrySettings.Longitude)] = _ => 7d;
@@ -259,8 +318,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
                                                    plateSolverFactory ?? Stub.For<IPlateSolverFactory>(),
                                                    domeMediator,
                                                    weatherMediator,
-                                                   Stub.For<IWindowService>(),
-                                                   Stub.For<IMessageBroker>(),
+                                                   windowService ?? Stub.For<IWindowService>(),
+                                                   messageBroker ?? Stub.For<IMessageBroker>(),
                                                    Stub.For<IGuiderMediator>()) {
                 Binning = new BinningMode(1, 1),
                 SearchRadius = 30
